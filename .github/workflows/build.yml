@@ -1,0 +1,65 @@
+name: Build Spartan tvOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen & ldid
+        run: |
+          brew install xcodegen ldid
+
+      - name: Generate Xcode Project
+        run: |
+          xcodegen generate
+
+      - name: Build Spartan & RootHelper (tvOS)
+        run: |
+          xcodebuild \
+            -project Spartan.xcodeproj \
+            -scheme Spartan \
+            -sdk appletvos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+          xcodebuild \
+            -project Spartan.xcodeproj \
+            -scheme RootHelper \
+            -sdk appletvos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package & Sign IPA with Entitlements
+        run: |
+          APP_PATH="build/Build/Products/Release-appletvos/Spartan.app"
+          HELPER_PATH="build/Build/Products/Release-appletvos/RootHelper"
+
+          cp "$HELPER_PATH" "$APP_PATH/RootHelper"
+          chmod +x "$APP_PATH/RootHelper"
+
+          ldid -SRootHelper/entitlements.plist "$APP_PATH/RootHelper"
+          ldid -SSpartan.entitlements "$APP_PATH/Spartan"
+
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r Spartan.ipa Payload
+
+      - name: Upload Spartan.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spartan-tvOS-IPA
+          path: Spartan.ipa
