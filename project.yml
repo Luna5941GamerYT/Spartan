@@ -1,37 +1,33 @@
 name: Spartan
 options:
-  bundleIdPrefix: com.spartan.tvos
-  deploymentTarget:
-    tvOS: "16.0"
-
+  bundleIDPrefix: com.spartan
+platforms:
+  tvOS: "16.0"
 packages:
   SwiftNIOSSH:
-    url: https://github.com
+    url: https://github.com/apple/swift-nio-ssh.git
     from: 0.9.0
-
 targets:
   Spartan:
     type: application
     platform: tvOS
     sources:
-      - path: Spartan
+      - Spartan
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.spartan.tvos.app
-        INFOPLIST_FILE: Spartan/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: Spartan/Bridging-Header.h
-        SWIFT_VERSION: "5.9"
-        TARGETED_DEVICE_FAMILY: "3"
+        INFOPLIST_FILE: Spartan/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Spartan.entitlements
     dependencies:
       - package: SwiftNIOSSH
         product: NIOSSH
-
+      - target: RootHelper
   RootHelper:
     type: tool
     platform: tvOS
     sources:
-      - path: RootHelper
+      - RootHelper
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.spartan.tvos.roothelper
-        SWIFT_VERSION: "5.9"
+        PRODUCT_NAME: RootHelper
+        CODE_SIGN_ENTITLEMENTS: RootHelper/entitlements.plist
