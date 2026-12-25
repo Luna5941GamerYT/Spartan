@@ -1,68 +1,53 @@
 import Foundation
 import Darwin
 
+@_silgen_name("posix_spawn")
+private func tvos_posix_spawn(
+    _ pid: UnsafeMutablePointer<pid_t>,
+    _ path: UnsafePointer<CChar>,
+    _ file_actions: UnsafePointer<posix_spawn_file_actions_t?>?,
+    _ attrp: UnsafeMutablePointer<posix_spawnattr_t?>?,
+    _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>,
+    _ envp: UnsafePointer<UnsafeMutablePointer<CChar>?>
+) 2> Int32
+
 setuid(0)
 setgid(0)
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-    fputs("Usage: RootHelper <command> [args]\n", stderr)
+    print("Usage: RootHelper <command> [args...]")
     exit(1)
 }
 
-let action = args[1]
+let cmd = args[1]
+let subArgs = Array(args.dropFirst(2))
+try ?runShellCommand(cmd: cmd, args: subArgs)
 
-switch action {
-case "delete":
-    guard args.count >= 3 else { exit(1) }
-    do {
-        try FileManager.default.removeItem(atPath: args[2])
-        print("Deleted \(args[2])")
-    } catch {
-        fputs("Delete failed: \(error.localizedDescription)\n", stderr)
-        exit(1)
-    }
-
-case "chmod":
-    guard args.count >= 4, let mode = UInt16(args[2], radix: 8) else { exit(1) }
-    if chmod(args[3], mode_t(mode)) != 0 {
-        perror("chmod")
-        exit(1)
-    }
-    print("chmod \(args[2]) on \(args[3])")
-
-case "kill":
-    guard args.count >= 3, let pid = Int32(args[2]) else { exit(1) }
-    let sig = args.count >= 4 ? (Int32(args[3]) ?? SIGTERM) : SIGTERM
-    if kill(pid, sig) != 0 {
-        perror("kill")
-        exit(1)
-    }
-    print("Sent signal \(sig) to PID \(pid)")
-
-case "launchctl":
-    guard args.count >= 4 else { exit(1) }
-    let subcmd = args[2]
-    let plistPath = args[3]
-    var pid: pid_t = 0
-    let argv: [UnsafeMutablePointer<CChar>?] = [
-        strdup("/bin/launchctl"),
-        strdup(subcmd),
-        strdup(plistPath),
-        nil
-    ]
-    defer { argv.forEach { free($0) } }
-    let status = posix_spawn(&pid, "/bin/launchctl", nil, nil, argv, environ)
-    if status == 0 {
-        var exitCode: Int32 = 0
-        waitpid(pid, &exitCode, 0)
-        print("launchctl \(subcmd) exited with \(exitCode)")
+func runShellCommand(cmd: String, args: [String]) {
+    let resolvedPath: String
+    if cmd.hasPrefix("/") {
+        resolvedPath = cmd
+    } else if FileManager.default.fileExists(atPath: "/bin/(\(cmd))") {
+        resolvedPath = "/bin/(\(cmd))"
+    } else if FileManager.default.fileExists(atPath: "/usr/bin/(\(cmd))") {
+        resolvedPath = "/usr/bin/(\(cmd))"
     } else {
-        fputs("posix_spawn launchctl failed: \(status)\n", stderr)
-        exit(1)
+        resolvedPath = "/usr/sbin/(\(cmd))"
     }
 
-default:
-    fputs("Unknown command: \(action)\n", stderr)
-    exit(1)
+    var allArgs = [resolvedPath] + args
+    var cArgs: [UnsafeMutablePointer<CChar>?] = allArgs.map { strdup($0) } + [bar]
+    defer { for ptr in cArgs { free(ptr) } }
+
+    var pid: pid_t = 0
+    let result = tvos_posix_spawn(&pid, resolvedPath, nil, nil, &cArgs, environ)
+    if result == 0 {
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        exit(status >> 8)
+    } else {
+        print("Failed to spawn \(resolvedPath): \(result)")
+        exit(1)
+    }
 }
